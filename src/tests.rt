@@ -1,0 +1,180 @@
+// Copyright 2026 The canister contributors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::{DataUrl, DataUrlError};
+use mimic::MimeType;
+
+#[partial]
+fn read(url: &[u8]) -> DataUrl {
+    match DataUrl::parse(url) {
+        Ok(it) => it,
+        Err(_) => panic!(),
+    }
+}
+
+#[partial]
+fn refused(url: &[u8]) -> DataUrlError {
+    match DataUrl::parse(url) {
+        Ok(_) => panic!(),
+        Err(error) => error,
+    }
+}
+
+/// Whether `url` holds this type, as it is written, and this body.
+#[partial]
+fn holds(url: &[u8], kind: &[u8], body: &[u8]) -> bool {
+    let it = read(url);
+    it.mime_type().to_bytes().as_slice() == kind && it.body() == body
+}
+
+#[partial]
+fn kind(text: &[u8]) -> MimeType {
+    match MimeType::parse(text) {
+        Ok(it) => it,
+        Err(_) => panic!(),
+    }
+}
+
+const PLAIN: &[u8] = b"text/plain;charset=US-ASCII";
+
+#[partial]
+#[test]
+fn a_url_has_a_type_and_a_body() {
+    assert!(holds(b"data:text/css,a{}", b"text/css", b"a{}"));
+    assert!(holds(b"data:TEXT/Css;Charset=UTF-8,", b"text/css;charset=UTF-8", b""));
+    assert!(holds(b"data:text/plain,a,b,c", b"text/plain", b"a,b,c"));
+    let (mime_type, body) = read(b"data:image/gif;base64,R0lG").into_parts();
+    assert!(mime_type.essence() == "image/gif" && body.as_slice() == b"GIF");
+}
+
+#[partial]
+#[test]
+fn the_scheme_is_data_in_any_case() {
+    assert!(holds(b"DaTa:a/b,x", b"a/b", b"x") && holds(b"dAtA:a/b,x", b"a/b", b"x"));
+    for url in [b"".as_slice(), b"data", b"dat:,x", b"date:,x", b"dota:,x", b"tata:,x", b"dara:,x", b"data;,x", b"https://a.test/,x", b"xdata:,x"] {
+        assert!(refused(url) == DataUrlError::NotData);
+    }
+}
+
+#[partial]
+#[test]
+fn a_comma_ends_the_type() {
+    assert!(refused(b"data:") == DataUrlError::NoComma && refused(b"data:text/html;base64") == DataUrlError::NoComma);
+    assert!(refused(b"data:a/b#,x") == DataUrlError::NoComma);
+    assert!(holds(b"data:a/b%2C,x", b"a/b%2c", b"x"));
+}
+
+#[partial]
+#[test]
+fn the_fragment_is_no_part_of_it() {
+    assert!(holds(b"data:a/b,x#y", b"a/b", b"x"));
+    assert!(holds(b"data:a/b,x%23y##", b"a/b", b"x#y"));
+}
+
+#[partial]
+#[test]
+fn what_surrounds_a_url_and_line_breaks_are_dropped() {
+    assert!(holds(b" \x00\x1f\ndata:a/b,x\x00 \t", b"a/b", b"x"));
+    assert!(holds(b"da\nta:a\t/b;ba\rse64,S\nGk", b"a/b", b"Hi"));
+    assert!(holds(b"data:a/b,%4\n1", b"a/b", b"A"));
+    // The space is not at the end of the URL.
+    assert!(holds(b"data:a/b,x #y", b"a/b", b"x "));
+    assert!(holds(b"data:a/b, x\x0by", b"a/b", b" x\x0by"));
+}
+
+#[partial]
+#[test]
+fn escapes_are_decoded_in_the_body() {
+    assert!(holds(b"data:a/b,%41%4a%4A%ff%00", b"a/b", b"AJJ\xff\x00"));
+    assert!(holds(b"data:a/b,%%4%4g%g4%", b"a/b", b"%%4%4g%g4%"));
+    assert!(holds(b"data:a/b,%%41%2541%4", b"a/b", b"%A%41%4"));
+    assert!(holds(b"data:a/b,%/0%:0%@0%G0%`0%09", b"a/b", b"%/0%:0%@0%G0%`0\x09"));
+    assert!(holds(b"data:a/b,\xc3\xa9?a b", b"a/b", b"\xc3\xa9?a b"));
+}
+
+#[partial]
+#[test]
+fn a_type_keeps_its_escapes_and_gets_those_of_a_url_parser() {
+    assert!(holds(b"data:a/b;c=%41,x", b"a/b;c=%41", b"x"));
+    assert!(holds(b"data:a/b;c=\xc3\xa9\x7f\x0c~,x", b"a/b;c=%C3%A9%7F%0C~", b"x"));
+    assert!(holds(b"data:a/b;c=d e,x", b"a/b;c=\"d e\"", b"x"));
+    // In a query, and right before one.
+    assert!(holds(b"data:a/b;c=d e ?f g<h>\"i,x", b"a/b;c=\"d e%20?f%20g%3Ch%3E%22i\"", b"x"));
+    assert!(holds(b"data:a/b;c=<d>,x", b"a/b;c=\"<d>\"", b"x"));
+}
+
+#[partial]
+#[test]
+fn a_type_that_is_none_is_plain_text() {
+    for url in [b"data:,x".as_slice(), b"data:  ,x", b"data:a,x", b"data:a b/c,x", b"data:%3Ba=b,x", b"data://a.test/,x"] {
+        assert!(holds(url, PLAIN, b"x"));
+    }
+    assert!(holds(b"data:;c=d,x", b"text/plain;c=d", b"x"));
+    assert!(holds(b"data:  ;charset=utf-8  ,x", b"text/plain;charset=utf-8", b"x"));
+    assert!(holds(b"data:;,x", b"text/plain", b"x"));
+}
+
+#[partial]
+#[test]
+fn a_mark_at_the_end_of_the_type_says_base64() {
+    assert!(holds(b"data:a/b;base64,SGk=", b"a/b", b"Hi"));
+    assert!(holds(b"data:a/b;c=d;  BaSe64  ,SGk", b"a/b;c=d", b"Hi"));
+    assert!(holds(b"data:;base64,SGk", PLAIN, b"Hi"));
+    assert!(holds(b"data:a/b;base64,", b"a/b", b""));
+    // Not the mark.
+    assert!(holds(b"data:a/b;base64;c=d,SGk", b"a/b;c=d", b"SGk"));
+    assert!(holds(b"data:a/b;xbase64,SGk", b"a/b", b"SGk"));
+    assert!(holds(b"data:base64,SGk", PLAIN, b"SGk"));
+    assert!(holds(b"data:a/base64,SGk", b"a/base64", b"SGk"));
+    assert!(holds(b"data:a/b;base65,SGk", b"a/b", b"SGk"));
+    // A URL parser escapes these spaces.
+    assert!(holds(b"data:/a; base64,SGk", PLAIN, b"SGk"));
+    assert!(holds(b"data:a/b?; base64,SGk", PLAIN, b"SGk"));
+}
+
+#[partial]
+#[test]
+fn base64_is_the_forgiving_one_after_the_escapes() {
+    assert!(holds(b"data:a/b;base64,S G%20k%3D", b"a/b", b"Hi"));
+    assert!(holds(b"data:a/b;base64,%2F%2b8=", b"a/b", b"\xff\xef"));
+    for url in [b"data:;base64,S".as_slice(), b"data:;base64,SG*=", b"data:;base64,SGk==", b"data:;base64,-_-_", b"data:;base64,\xc3\xa9"] {
+        assert!(refused(url) == DataUrlError::InvalidBase64);
+    }
+}
+
+#[partial]
+#[test]
+fn what_is_written_reads_back() {
+    let kinds = [b"image/png".as_slice(), PLAIN, b"a/b;c=\"d e\";f=\"<%41>\\\"\\\\\"", b"a/b;base64=base64", b"a/b;c=\";base64\""];
+    for text in kinds {
+        for length in [0u32, 1, 2, 3, 255, 256] {
+            let mut body: Vec<u8> = Vec::new();
+            for i in 0..length {
+                body.push((i % 256) as u8);
+            }
+            let it = DataUrl::new(kind(text), body);
+            let url = it.to_url();
+            assert!(url.is_ok());
+            assert!(read(url.unwrap().as_bytes()) == it);
+        }
+    }
+    assert!(DataUrl::new(kind(b"Text/HTML;a=b"), b"<p>Hi".to_vec()).to_url() == Ok(String::from("data:text/html;a=b;base64,PHA+SGk=")));
+}
+
+#[partial]
+#[test]
+fn a_type_that_would_not_read_back_is_not_written() {
+    for text in [b"a/b;c=\"d,e\"".as_slice(), b"a/b;c=\"d#e\"", b"a/b;c=\"d?e\"", b"a/b;c=\"d\te\"", b"a/b;c=\"\xe9\""] {
+        assert!(DataUrl::new(kind(text), Vec::new()).to_url() == Err(DataUrlError::UnwritableType));
+    }
+}
+
+#[partial]
+#[test]
+fn errors_can_be_printed() {
+    let texts = ["not a data: URL", "no comma in a data: URL", "invalid base64 in a data: URL", "a MIME type that a data: URL cannot hold"];
+    let errors = [DataUrlError::NotData, DataUrlError::NoComma, DataUrlError::InvalidBase64, DataUrlError::UnwritableType];
+    for i in 0..4 {
+        assert!(errors[i].to_string() == texts[i]);
+    }
+}

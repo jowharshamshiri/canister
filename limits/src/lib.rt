@@ -1,0 +1,41 @@
+// Copyright 2026 The canister contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A crate that proves of itself that it does nothing but allocate (`specs/Allows.antt`), and calls all of canister. Its proof
+//! fails if canister does not say the same of its own functions.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use canister::{DataUrl, DataUrlError};
+use mimic::MimeType;
+
+pub fn is_kept(url: &[u8]) -> bool {
+    match DataUrl::parse(url) {
+        Ok(it) => {
+            let copy = it.clone();
+            copy == it && copy.mime_type().is_html() && copy.body().len() > 0
+        }
+        Err(error) => error == DataUrlError::NoComma,
+    }
+}
+
+// The README's examples.
+
+/// The most bytes that a page's URL may have here.
+const MAX_URL: usize = 1 << 20;
+
+/// The picture that an `<img src="data:...">` holds: its type, such as `image/png`, and its bytes.
+pub fn picture(src: &str) -> Option<(MimeType, Vec<u8>)> {
+    if src.len() > MAX_URL {
+        return None;
+    }
+    let (kind, bytes) = DataUrl::parse(src.as_bytes()).ok()?.into_parts();
+    if kind.kind() == "image" { Some((kind, bytes)) } else { None }
+}
+
+/// The URL to write for one.
+pub fn src_of(png: Vec<u8>) -> Option<String> {
+    let kind = MimeType::new("image", "png").ok()?;
+    DataUrl::new(kind, png).to_url().ok()
+}

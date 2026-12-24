@@ -1,0 +1,98 @@
+// Copyright 2026 The canister contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `DataUrl`, and reading and writing one.
+
+use crate::percent;
+use crate::text;
+use crate::DataUrlError;
+use mimic::MimeType;
+use std::string::String;
+use std::vec::Vec;
+
+/// What a `data:` URL holds: a MIME type and a body.
+#[derive(Clone, Debug, PartialEq, Eq, Drop)]
+pub struct DataUrl {
+    mime_type: MimeType,
+    body: Vec<u8>,
+}
+
+/// The type of a URL that names none, or one that is no MIME type.
+const DEFAULT: &[u8] = b"text/plain;charset=US-ASCII";
+
+/// The type that `head` names. Parameters alone are those of `text/plain`.
+fn type_of(head: &[u8]) -> MimeType {
+    let read = if head.len() > 0 && head[0] == b';' {
+        let mut whole = b"text/plain".to_vec();
+        whole.extend_from_slice(head);
+        MimeType::parse(&whole)
+    } else {
+        MimeType::parse(head)
+    };
+    match read {
+        Ok(it) => it,
+        Err(_) => MimeType::parse(DEFAULT).unwrap(),
+    }
+}
+
+impl DataUrl {
+    /// A type and a body to write.
+    pub fn new(mime_type: MimeType, body: Vec<u8>) -> DataUrl {
+        DataUrl { mime_type, body }
+    }
+
+    /// Reads the text of a URL, as it was written or as a URL parser wrote it. Its fragment is ignored.
+    ///
+    /// A type that is no MIME type is not an error: it is `text/plain;charset=US-ASCII`, as the standard says. The time and memory
+    /// that it takes grow with the URL's length, which is for the caller to limit.
+    pub fn parse(url: &[u8]) -> Result<DataUrl, DataUrlError> {
+        let whole = text::cleaned(url);
+        let Some(input) = text::after_scheme(&whole) else {
+            return Err(DataUrlError::NotData);
+        };
+        let Some(comma) = text::find(input, b',') else {
+            return Err(DataUrlError::NoComma);
+        };
+        let head = text::encoded(&input[..comma]);
+        let (kind, is_base64) = text::split_mark(&head);
+        let mut body = percent::decode(&input[comma + 1..]);
+        if is_base64 {
+            body = match basilisk::decode_forgiving(&body) {
+                Ok(bytes) => bytes,
+                Err(_) => return Err(DataUrlError::InvalidBase64),
+            };
+        }
+        Ok(DataUrl { mime_type: type_of(kind), body })
+    }
+
+    pub fn mime_type(&self) -> &MimeType {
+        &self.mime_type
+    }
+
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+
+    /// The type and the body, without a copy.
+    pub fn into_parts(self) -> (MimeType, Vec<u8>) {
+        (self.mime_type, self.body)
+    }
+
+    /// Writes it as `data:`, the type, `;base64,` and the body in base64. `parse` reads an equal value back.
+    ///
+    /// It fails only for a type that `parse` would not read back: one whose text has a `,`, a `#`, a `?` or a byte outside of
+    /// printable ASCII. Percent-encoding would not help, since it is not decoded in a type.
+    pub fn to_url(&self) -> Result<String, DataUrlError> {
+        let kind = self.mime_type.to_bytes();
+        if !text::is_writable(&kind) {
+            return Err(DataUrlError::UnwritableType);
+        }
+        let mut url = String::from("data:");
+        for &byte in &kind {
+            url.push(byte as char);
+        }
+        url.push_str(";base64,");
+        basilisk::STANDARD.encode_into(&self.body, &mut url);
+        Ok(url)
+    }
+}

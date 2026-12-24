@@ -1,0 +1,21 @@
+// Copyright 2026 The canister contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `data:` URLs, such as `data:text/plain;base64,SGk=`: read into a MIME type and bytes, and written from them, by the
+//! WHATWG Fetch Standard.
+//!
+//! Every function written here ends, never panics and stays in bounds, whatever it is given.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod data;
+mod error;
+mod percent;
+mod text;
+
+#[cfg(test)]
+mod tests;
+
+pub use data::DataUrl;
+pub use error::DataUrlError;

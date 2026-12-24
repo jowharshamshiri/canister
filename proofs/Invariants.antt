@@ -1,0 +1,36 @@
+-- Copyright 2026 The canister contributors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- That the loops end and stay within their text.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.canister.crate.given use percent-decode-given, text-encoded-given, text-find-given, text-trim-given
+from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
+
+abbrev pub percent-decode {𝓁} : percent-decode-given {𝓁, _}
+percent-decode = record {
+  loop-at = λ now. now.at ≤ length now.text.now;
+  loop-at-measure = λ now. length now.text - now.at;
+}
+
+abbrev pub text-find {𝓁} : text-find-given {𝓁, _}
+text-find = record {
+  loop-at = λ now. now.at ≤ length now.text.now;
+  loop-at-measure = λ now. length now.text - now.at;
+}
+
+abbrev pub text-trim {𝓁} : text-trim-given {𝓁, _}
+text-trim = record {
+  loop-start = λ now. now.start ≤ length now.text.now;
+  loop-start-measure = λ now. length now.text - now.start;
+  loop-end = λ now. now.start ≤ now.end × now.end ≤ length now.text.now;
+  loop-end-measure = λ now. now.end;
+}
+
+abbrev pub text-encoded {𝓁} : text-encoded-given {𝓁, _}
+text-encoded = record {
+  loop-at = λ now. now.at ≤ length now.head.now;
+  loop-at-measure = λ now. length now.head - now.at;
+}

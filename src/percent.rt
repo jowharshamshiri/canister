@@ -1,0 +1,60 @@
+// Copyright 2026 The canister contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Percent-encoding, as far as `data:` URLs need it.
+
+use std::vec::Vec;
+
+/// The value of an ASCII hexadecimal digit, of either case.
+fn hex_value(byte: u8) -> Option<u8>
+    ensures { (v : ℕ) → result ≡ Some v → v < 16 }
+{
+    if byte >= b'0' && byte <= b'9' {
+        Some(byte - b'0')
+    } else if byte >= b'a' && byte <= b'f' {
+        Some(byte - b'a' + 10)
+    } else if byte >= b'A' && byte <= b'F' {
+        Some(byte - b'A' + 10)
+    } else {
+        None
+    }
+}
+
+/// The byte that the `%XX` at `at` stands for, if `text` has one there.
+fn escape_at(text: &[u8], at: usize) -> Option<u8>
+    ensures { (v : ℕ) → result ≡ Some v → at + 2 < length text.now }
+{
+    if at >= text.len() || text.len() - at < 3 || text[at] != b'%' {
+        return None;
+    }
+    let high = hex_value(text[at + 1])?;
+    let low = hex_value(text[at + 2])?;
+    Some(high * 16 + low)
+}
+
+/// Each `%` followed by two hexadecimal digits becomes the byte that they spell. All else stays as it is.
+pub(crate) fn decode(text: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        match escape_at(text, at) {
+            Some(byte) => {
+                out.push(byte);
+                at += 3;
+            }
+            None => {
+                out.push(text[at]);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Appends `byte` as `%XX`, in uppercase.
+pub(crate) fn push_escape(out: &mut Vec<u8>, byte: u8) {
+    let digits = b"0123456789ABCDEF";
+    out.push(b'%');
+    out.push(digits[(byte / 16) as usize]);
+    out.push(digits[(byte % 16) as usize]);
+}

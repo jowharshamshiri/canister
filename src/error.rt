@@ -1,0 +1,34 @@
+// Copyright 2026 The canister contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Why a `data:` URL is refused, or a type for one.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+/// What is wrong with a `data:` URL, or with a type to write in one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataUrlError {
+    /// The URL's scheme is not `data`.
+    NotData,
+    /// No comma ends the type before the URL or its fragment does.
+    NoComma,
+    /// The body is marked as base64 and is not forgiving base64.
+    InvalidBase64,
+    /// The type has a `,`, a `#`, a `?` or a byte outside of printable ASCII, and would not be read back. Only
+    /// `DataUrl::to_url` gives it.
+    UnwritableType,
+}
+
+impl Display for DataUrlError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            DataUrlError::NotData => "not a data: URL",
+            DataUrlError::NoComma => "no comma in a data: URL",
+            DataUrlError::InvalidBase64 => "invalid base64 in a data: URL",
+            DataUrlError::UnwritableType => "a MIME type that a data: URL cannot hold",
+        })
+    }
+}
+
+impl Error for DataUrlError {}

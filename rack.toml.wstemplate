@@ -1,0 +1,12 @@
+schema = 1
+name = "canister"
+kind = "lib"
+version = "{{ project.version }}"
+toolchain = "0.3.58"
+description = "data: URLs: reading them into a MIME type and bytes, and writing them, by the WHATWG Fetch Standard"
+homepage = "https://github.com/jowharshamshiri/canister"
+license = "Apache-2.0"
+
+[dependencies]
+basilisk = "0.6.131"
+mimic = "0.1.61"

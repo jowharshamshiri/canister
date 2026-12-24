@@ -1,0 +1,202 @@
+// Copyright 2026 The canister contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runs canister on the `data:` URLs of web-platform-tests, the JSON file in this folder, and on URLs of 1 and 8 MiB.
+//!
+//! A case has a URL, and the type and the bytes that it holds, or null if it holds none. What is read is also written and read
+//! again, and has to be equal.
+
+#![dialect(Rust)]
+
+use canister::DataUrl;
+use std::fs;
+use std::process::ExitCode;
+use std::time::Instant;
+
+/// The one case that is left out. Its port is wrong, so a URL parser refuses it, and canister does not parse hosts.
+const LEFT_OUT: &str = "data://test:test/,X";
+
+/// The parts of the file's JSON. Its one word is `null`, and a text is its UTF-16 units.
+enum Json {
+    Null,
+    Number(u32),
+    Text(Vec<u16>),
+    Array(Vec<Json>),
+}
+
+struct Reader {
+    text: Vec<char>,
+    at: usize,
+}
+
+impl Reader {
+    fn next(&mut self) -> char {
+        self.at += 1;
+        self.text[self.at - 1]
+    }
+
+    fn peek(&mut self) -> char {
+        while self.text[self.at].is_ascii_whitespace() {
+            self.at += 1;
+        }
+        self.text[self.at]
+    }
+
+    /// Whether `c` comes next, which is then passed.
+    fn takes(&mut self, c: char) -> bool {
+        let is = self.peek() == c;
+        if is {
+            self.at += 1;
+        }
+        is
+    }
+
+    fn string(&mut self) -> Vec<u16> {
+        assert!(self.takes('"'), "a string");
+        let mut out = Vec::new();
+        loop {
+            match self.next() {
+                '"' => return out,
+                '\\' => out.push(match self.next() {
+                    'u' => {
+                        let digits: String = (0..4).map(|_| self.next()).collect();
+                        u16::from_str_radix(digits.as_str(), 16).expect("four hexadecimal digits")
+                    }
+                    'n' => 0x0a,
+                    'r' => 0x0d,
+                    't' => 0x09,
+                    'b' => 0x08,
+                    'f' => 0x0c,
+                    c => c as u16,
+                }),
+                c => out.extend_from_slice(c.encode_utf16(&mut [0; 2])),
+            }
+        }
+    }
+
+    fn value(&mut self) -> Json {
+        match self.peek() {
+            '"' => Json::Text(self.string()),
+            '[' => {
+                self.at += 1;
+                let mut all = Vec::new();
+                while !self.takes(']') {
+                    all.push(self.value());
+                    self.takes(',');
+                }
+                Json::Array(all)
+            }
+            '0'..='9' => {
+                let mut number = 0;
+                while let Some(digit) = self.text[self.at].to_digit(10) {
+                    number = number * 10 + digit;
+                    self.at += 1;
+                }
+                Json::Number(number)
+            }
+            _ => {
+                while self.text[self.at].is_ascii_alphabetic() {
+                    self.at += 1;
+                }
+                Json::Null
+            }
+        }
+    }
+}
+
+fn text(units: &[u16]) -> String {
+    String::from_utf16(units).expect("a text of whole characters")
+}
+
+fn body(values: &[Json]) -> Vec<u8> {
+    let byte = |value: &Json| match value {
+        Json::Number(number) => *number as u8,
+        _ => panic!("a byte is no number"),
+    };
+    values.iter().map(byte).collect()
+}
+
+/// Whether a URL that is read is equal once it is written and read again.
+fn survives(it: &DataUrl) -> bool {
+    match it.to_url() {
+        Ok(url) => DataUrl::parse(url.as_bytes()).as_ref() == Ok(it),
+        Err(_) => false,
+    }
+}
+
+fn holds(url: &str, case: &[Json]) -> bool {
+    match (DataUrl::parse(url.as_bytes()), case) {
+        (Ok(it), [_, Json::Text(kind), Json::Array(bytes)]) => {
+            it.mime_type().to_bytes() == text(kind).into_bytes() && it.body() == body(bytes).as_slice() && survives(&it)
+        }
+        (Err(_), [_, Json::Null]) => true,
+        _ => false,
+    }
+}
+
+/// How many cases ran, were left out, and failed.
+fn run_cases() -> (usize, usize, usize) {
+    let file = fs::read_to_string("data-urls.json").expect("a readable file");
+    let Json::Array(cases) = (Reader { text: file.chars().collect(), at: 0 }).value() else { panic!("the file is no array") };
+    let (mut ran, mut left_out, mut failed) = (0, 0, 0);
+    for case in &cases {
+        let Json::Array(case) = case else { panic!("a case is no array") };
+        let Json::Text(units) = &case[0] else { panic!("a URL is no text") };
+        let url = text(units);
+        if url == LEFT_OUT {
+            left_out += 1;
+            continue;
+        }
+        ran += 1;
+        if !holds(&url, case) {
+            failed += 1;
+            println!("failed: {url:?}");
+        }
+    }
+    (ran, left_out, failed)
+}
+
+/// `start` and as many of `piece` as fit in `length` bytes, and `end`.
+fn long(start: &str, piece: &str, end: &str, length: usize) -> Vec<u8> {
+    let mut url = String::from(start);
+    while url.len() + piece.len() <= length {
+        url.push_str(piece);
+    }
+    url.push_str(end);
+    url.into_bytes()
+}
+
+/// The least of three times to read `url`, in microseconds.
+fn time(url: &[u8]) -> u128 {
+    let mut least = u128::MAX;
+    for _ in 0..3 {
+        let start = Instant::now();
+        let is_read = DataUrl::parse(url).is_ok();
+        least = least.min(start.elapsed().as_micros());
+        assert!(is_read, "a long URL is read");
+    }
+    least
+}
+
+/// Whether eight times the length takes about eight times as long. A time that grew with the square would be 64 times as long.
+/// 32 leaves room for what else the machine does.
+fn is_linear(name: &str, start: &str, piece: &str, end: &str) -> bool {
+    let one = time(&long(start, piece, end, 1 << 20));
+    let eight = time(&long(start, piece, end, 8 << 20));
+    println!("{name}: 1 MiB in {one} us, 8 MiB in {eight} us");
+    eight <= one.max(1) * 32
+}
+
+fn main() -> ExitCode {
+    let (ran, left_out, failed) = run_cases();
+    println!("{ran} data: URLs read, {left_out} left out, {failed} failed");
+    let long_ones = [
+        is_linear("base64", "data:image/png;base64,", "R0lG", ""),
+        is_linear("escapes", "data:text/plain,", "%41", ""),
+        is_linear("plain text", "data:text/plain,", "text", ""),
+        is_linear("a long value in the type", "data:text/plain;a=", "b", ",x"),
+        is_linear("spaces in the type", "data:text/plain;", " ", "base64,"),
+        is_linear("one parameter many times", "data:text/plain", ";a=b", ",x"),
+    ];
+    if (ran, left_out, failed) == (71, 1, 0) && long_ones.iter().all(|it| *it) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

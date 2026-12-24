@@ -1,0 +1,117 @@
+// Copyright 2026 The canister contributors
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a URL parser does to the text of a `data:` URL, and its parts.
+
+use crate::percent;
+use std::vec::Vec;
+
+/// The place of the first `wanted` in `text`.
+pub(crate) fn find(text: &[u8], wanted: u8) -> Option<usize>
+    ensures { (i : ℕ) → result ≡ Some i → i < length text.now }
+{
+    let mut at = 0;
+    while at < text.len() {
+        if text[at] == wanted {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// `text` without the C0 controls and spaces at both ends.
+fn trim(text: &[u8]) -> &[u8] {
+    let mut start = 0;
+    while start < text.len() && text[start] <= b' ' {
+        start += 1;
+    }
+    let mut end = text.len();
+    while end > start && text[end - 1] <= b' ' {
+        end -= 1;
+    }
+    &text[start..end]
+}
+
+/// The URL without what surrounds it, its fragment, and all tabs and line breaks.
+pub(crate) fn cleaned(url: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    for &byte in trim(url) {
+        if byte == b'#' {
+            return out;
+        }
+        if byte != b'\t' && byte != b'\n' && byte != b'\r' {
+            out.push(byte);
+        }
+    }
+    out
+}
+
+/// What follows `data:`, whose letters may be of either case.
+pub(crate) fn after_scheme(text: &[u8]) -> Option<&[u8]> {
+    if text.len() >= 5
+        && text[0].to_ascii_lowercase() == b'd'
+        && text[1].to_ascii_lowercase() == b'a'
+        && text[2].to_ascii_lowercase() == b't'
+        && text[3].to_ascii_lowercase() == b'a'
+        && text[4] == b':'
+    {
+        Some(&text[5..])
+    } else {
+        None
+    }
+}
+
+/// What stands before the comma, percent-encoded as a URL parser does it: controls and bytes above `~` always, and in a query a
+/// space, `"`, `<` and `>` too. A space is also encoded right before the `?` of a query, and in a path that starts with `/`.
+pub(crate) fn encoded(head: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let is_path = head.len() > 0 && head[0] == b'/';
+    let mut in_query = false;
+    let mut at = 0;
+    while at < head.len() {
+        let byte = head[at];
+        let is_escaped = if byte == b' ' {
+            in_query || is_path || (at + 1 < head.len() && head[at + 1] == b'?')
+        } else {
+            byte < b' ' || byte > b'~' || (in_query && (byte == b'"' || byte == b'<' || byte == b'>'))
+        };
+        if byte == b'?' {
+            in_query = true;
+        }
+        if is_escaped {
+            percent::push_escape(&mut out, byte);
+        } else {
+            out.push(byte);
+        }
+        at += 1;
+    }
+    out
+}
+
+/// The type in an encoded head, and whether the body is base64: whether the head ends with `;`, any spaces and `base64` in
+/// any case, which are no part of the type.
+pub(crate) fn split_mark(head: &[u8]) -> (&[u8], bool) {
+    let head = trim(head);
+    if head.len() < 6 || !is_base64(&head[head.len() - 6..]) {
+        return (head, false);
+    }
+    let before = trim(&head[..head.len() - 6]);
+    if before.len() > 0 && before[before.len() - 1] == b';' { (&before[..before.len() - 1], true) } else { (head, false) }
+}
+
+/// Whether `text` is `base64` in any case.
+fn is_base64(text: &[u8]) -> bool {
+    text.eq_ignore_ascii_case(b"base64")
+}
+
+/// Whether a type written as `text` can stand in a `data:` URL and be read back. Nothing decodes a `%XX` there, so these bytes
+/// have no spelling.
+pub(crate) fn is_writable(text: &[u8]) -> bool {
+    for &byte in text {
+        if byte < b' ' || byte > b'~' || byte == b',' || byte == b'#' || byte == b'?' {
+            return false;
+        }
+    }
+    true
+}
