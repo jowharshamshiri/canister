@@ -62,7 +62,8 @@ It does what a URL parser would do first:
 
 - It drops spaces and control characters at both ends, tabs and line breaks anywhere, and everything from the first `#`. The scheme may be in any
   case.
-- Before the comma, it percent-encodes control characters and all that is not ASCII, and in a query spaces and quotes too.
+- Before the comma, it percent-encodes control characters and all that is not ASCII, and in a query a space, `"`, `<` and `>` too. A space is
+  also encoded right before a query, and in a path that starts with `/`.
 
 **The type** is what stands before the comma. A `%XX` in it is not decoded, as the standard has it. One that is no MIME type
 is no error: it is `text/plain;charset=US-ASCII`, and so is one that is missing. Parameters alone, as in `data:;charset=utf-8,x`, are
