@@ -3,12 +3,12 @@
 
 module(name = "can.canister")
 
-bazel_dep(name = "rattle", version = "0.3.58")
+bazel_dep(name = "rattle", version = "0.27.376")
 local_path_override(
     module_name = "rattle",
     path = ".rack/toolchain/rattle",
 )
 
-bazel_dep(name = "can.basilisk", version = "0.6.131", repo_name = "basilisk")
-bazel_dep(name = "can.mimic", version = "0.1.61", repo_name = "mimic")
-# rack-generated sha256:ada2b39d111c6a72b72fb16b9014dcfae9cdad08622b09ed5ff3652332845e1b
+bazel_dep(name = "can.basilisk", version = "0.8.150", repo_name = "basilisk")
+bazel_dep(name = "can.mimic", version = "0.2.66", repo_name = "mimic")
+# rack-generated sha256:716ee5aba441f0bd58ce7532c12acf0e37fa33890ddb60c398a1156694071be8

@@ -9,7 +9,7 @@
 | `limits/` | A crate that proves that it only allocates, and calls every public function of canister |
 | `tools/` | `bazel.sh`, which builds those two programs from this repository, and `mutants.sh`, which shows that the tests find defects |
 
-You need rack, the project tool of RattleRack, and its toolchain 0.3.58. Before a change is done:
+You need rack, the project tool of RattleRack, and its toolchain 0.27.376. Before a change is done:
 
 ```sh
 rack lock && rack test        # every proof, and the tests

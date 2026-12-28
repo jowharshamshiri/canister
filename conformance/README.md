@@ -1,7 +1,7 @@
 # Conformance
 
 `run.sh` runs canister on the `data:` URLs of web-platform-tests and fails if one gives another result. It needs an installed Rattle
-toolchain 0.3.58, and `rack lock` in the folder above.
+toolchain 0.27.376, and `rack lock` in the folder above.
 
 | File | Cases | What is compared |
 |---|---|---|

@@ -6,7 +6,7 @@
 //!
 //! Every function written here ends, never panics and stays in bounds, whatever it is given.
 
-#![targets("x86_64-linux")]
+#![targets("x86_64-linux", "aarch64-macos")]
 #![total]
 
 mod data;
